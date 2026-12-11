@@ -37,7 +37,7 @@ class InsightFaceDetector:
         det_size: tuple[int, int] = (640, 640),
         ctx_id: int = 0,
     ) -> None:
-
+        """Load the InsightFace buffalo_l model with the requested execution settings."""
         self.providers = providers or ["CPUExecutionProvider"]
 
         logger.info("Loading InsightFace (buffalo_l)...")
@@ -59,10 +59,12 @@ class InsightFaceDetector:
     # -------------------------------------------------------------------------
 
     def _normalize(self, emb: np.ndarray) -> np.ndarray:
+        """Return a unit-length embedding, preserving a zero vector unchanged."""
         norm = np.linalg.norm(emb)
         return emb / norm if norm > 0 else emb
 
     def _read_image(self, image_path: Path) -> np.ndarray:
+        """Read an image from disk or raise ValueError when OpenCV cannot decode it."""
         image = cv2.imread(str(image_path))
         if image is None:
             raise ValueError(f"Cannot read image: {image_path}")
@@ -78,19 +80,19 @@ class InsightFaceDetector:
         normalize_embedding: bool = True,
     ) -> List[Dict[str, Any]]:
         """
-        Detect faces + extract embeddings.
+        Detect faces in one image and return their boxes, scores, and embeddings.
+
+        Args:
+            image_path: Image file to analyze.
+            normalize_embedding: Whether to L2-normalize each returned embedding.
 
         Returns:
-        --------
-        [
-            {
-                "image_path": str,
-                "face_id": int,
-                "bbox": {...},
-                "confidence": float,
-                "embedding": np.ndarray
-            }
-        ]
+            One record per detected face, including the source path, face index,
+            bounding-box coordinates and dimensions, confidence, and embedding.
+
+        Raises:
+            FileNotFoundError: If the image path does not exist.
+            ValueError: If the image exists but cannot be decoded.
         """
 
         image_path = Path(image_path)
@@ -149,7 +151,10 @@ class InsightFaceDetector:
         image_paths: List[str | Path],
     ) -> List[Dict[str, Any]]:
         """
-        Batch processing helper.
+        Detect faces in multiple images, logging failures and continuing per image.
+
+        Returns:
+            The combined face records from images that were processed successfully.
         """
 
         all_results: List[Dict[str, Any]] = []

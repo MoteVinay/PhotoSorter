@@ -1,0 +1,7 @@
+output/
+.venv/
+.github/
+.vscode/
+
+*.mp4
+

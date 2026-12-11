@@ -31,6 +31,7 @@ class ClusterDownloader:
     """
 
     def __init__(self, db: Optional[FaceDB] = None):
+        """Use the supplied database adapter or create a default FaceDB instance."""
         self.db = db or FaceDB()
 
     # -------------------------------------------------------------------------
@@ -44,21 +45,15 @@ class ClusterDownloader:
         # crop_faces: bool = False,
     ) -> List[str]:
         """
-        Download all images for a given cluster.
+        Save full-resolution source images assigned to a cluster in a subdirectory.
 
         Args:
-            cluster_id:
-                Target cluster ID.
-
-            output_dir:
-                Base output folder.
-
-            crop_faces:
-                If True → saves only face crops
-                If False → saves full images
+            cluster_id: Cluster whose mapped images should be exported.
+            output_dir: Parent directory for the ``cluster_<id>`` export folder.
 
         Returns:
-            List of saved file paths
+            Paths of successfully written image files. Missing or unreadable
+            source images are skipped.
         """
 
         output_dir = Path(output_dir) / f"cluster_{cluster_id}"

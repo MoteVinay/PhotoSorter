@@ -34,6 +34,7 @@ class LoginResponse(BaseModel):
 
 
 def _validate_admin(username: str, password: str):
+    """Return the matching admin user or reject the request with HTTP 401."""
     user = db.validate_user(username, password)
     if not user or user["role"] != "admin":
         raise HTTPException(
@@ -44,6 +45,7 @@ def _validate_admin(username: str, password: str):
 
 
 def _validate_customer_access(dataset_uid: str, customer_id: Optional[int] = None):
+    """Load a dataset and optionally verify that it belongs to a customer."""
     dataset = db.get_dataset(dataset_uid)
     if not dataset:
         raise HTTPException(status_code=404, detail="Dataset not found.")
@@ -54,6 +56,7 @@ def _validate_customer_access(dataset_uid: str, customer_id: Optional[int] = Non
 
 @app.post("/admin/customers")
 def create_customer(request: CreateCustomerRequest, admin_username: str = Query(...), admin_password: str = Query(...)):
+    """Create a customer account after validating the supplied admin credentials."""
     _validate_admin(admin_username, admin_password)
 
     existing = db.get_user_by_username(request.username)
@@ -82,6 +85,7 @@ async def admin_process_dataset(
     dataset_name: str = Form(...),
     file: UploadFile = File(...)
 ):
+    """Validate admin and customer credentials, process an uploaded dataset ZIP, and save its metadata."""
     _validate_admin(admin_username, admin_password)
     customer = db.get_user_by_username(customer_username)
     if not customer:
@@ -121,11 +125,8 @@ async def admin_process_dataset(
 
     cluster_grid_path = (output_dir / "cluster_grid.jpg").resolve()
     # update dataset with cluster_grid path
-    db.insert_dataset(
+    db.update_dataset_grid_path(
         uid=uid,
-        db_name=dataset_name,
-        customer_id=customer_id,
-        output_dir=output_dir_str,
         cluster_grid_path=str(cluster_grid_path),
     )
 
@@ -140,6 +141,7 @@ async def admin_process_dataset(
 
 @app.post("/login", response_model=LoginResponse)
 def login(request: UserRequest):
+    """Validate a username and password and return the user's public account details."""
     user = db.validate_user(request.username, request.password)
     if not user:
         raise HTTPException(status_code=401, detail="Invalid username or password.")
@@ -153,11 +155,13 @@ def login(request: UserRequest):
 
 @app.get("/customers/{customer_id}/datasets")
 def list_customer_datasets(customer_id: int):
+    """Return the datasets associated with the requested customer account."""
     return db.get_customer_datasets(customer_id)
 
 
 @app.get("/customers/{customer_id}/datasets/{dataset_uid}")
 def get_customer_dataset(customer_id: int, dataset_uid: str):
+    """Return a customer's dataset metadata and its cluster list after ownership validation."""
     dataset = _validate_customer_access(dataset_uid, customer_id)
     clusters = db.get_dataset_clusters(dataset_uid)
     return {
@@ -168,6 +172,7 @@ def get_customer_dataset(customer_id: int, dataset_uid: str):
 
 @app.get("/customers/{customer_id}/datasets/{dataset_uid}/cluster_grid")
 def download_cluster_grid(customer_id: int, dataset_uid: str):
+    """Serve the cluster-grid JPEG for a dataset owned by the requesting customer."""
     dataset = _validate_customer_access(dataset_uid, customer_id)
     cluster_grid_path = dataset.get("cluster_grid_path")
     if not cluster_grid_path or not Path(cluster_grid_path).exists():
@@ -178,6 +183,7 @@ def download_cluster_grid(customer_id: int, dataset_uid: str):
 
 @app.get("/customers/{customer_id}/datasets/{dataset_uid}/clusters")
 def list_dataset_clusters(customer_id: int, dataset_uid: str):
+    """Return the clusters for a dataset after checking customer ownership."""
     _validate_customer_access(dataset_uid, customer_id)
     return db.get_dataset_clusters(dataset_uid)
 
@@ -188,6 +194,7 @@ def download_cluster_zip(
     cluster_id: int,
     customer_id: int
 ):
+    """Build and serve a ZIP archive containing the images assigned to one dataset cluster."""
     dataset = _validate_customer_access(dataset_uid, customer_id)
     output_dir = Path(dataset["output_dir"])
     zip_dir = output_dir / "zips"

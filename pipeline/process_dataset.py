@@ -44,6 +44,7 @@ class FaceProcessingPipeline:
         input_dir: str | Path = "input",
         output_dir: str | Path = "output",
     ) -> None:
+        """Configure the dataset paths and initialize extraction, detection, clustering, and database services."""
         self.dataset_uid = dataset_uid
         self.zip_path = Path(zip_path).resolve()
         self.input_dir = Path(input_dir).resolve()
@@ -64,6 +65,11 @@ class FaceProcessingPipeline:
     # -------------------------------------------------------------------------
 
     def run(self) -> List[Dict[str, Any]]:
+        """Extract and analyze the dataset, persist clusters and mappings, and generate its representative grid.
+
+        Returns:
+            Face records with their assigned cluster IDs.
+        """
 
         # ---------------------------------------------------------------------
         # 1. EXTRACT ZIP
@@ -104,7 +110,9 @@ class FaceProcessingPipeline:
             reps,
             embeddings
         )
-
+        # print((f"{reps[0]}\n embeddings example: {embeddings[0]} \n clustered example: {clustered[0]} \n total clustered faces: {len(clustered)}"))
+        # print("#"*30)
+        # print(f"Clustered results example: {clustered[0]}  __________ {clustered[-1]}  'Total clusters' {len(clustered)}")
         # ---------------------------------------------------------------------
         # 5. PERSIST CLUSTERS
         # ---------------------------------------------------------------------
@@ -144,6 +152,11 @@ class FaceProcessingPipeline:
     # -------------------------------------------------------------------------
 
     def _insert_photos(self, dataset_path: Path) -> Dict[str, int]:
+        """Register supported image files found under the extracted dataset directory.
+
+        Returns:
+            A mapping from each resolved image path to its database photo ID.
+        """
 
         photo_map = {}
 
@@ -171,6 +184,7 @@ class FaceProcessingPipeline:
         self,
         dataset_path: Path
     ) -> List[Dict[str, Any]]:
+        """Detect faces in supported image files found recursively under the dataset path."""
 
         image_paths = [
             p for p in dataset_path.rglob("*")
@@ -192,6 +206,7 @@ class FaceProcessingPipeline:
         cluster_embeddings: Dict[int, Dict[str, Any]],
         photo_map: Dict[str, int],
     ) -> None:
+        """Save each cluster centroid to disk and insert its representative and metadata in the database."""
 
         print(f"{representative_faces[0]}\n cluster_embeddings example: {cluster_embeddings[0]} \n photo_map example: {list(photo_map.items())[:1]}")
         
@@ -230,6 +245,7 @@ class FaceProcessingPipeline:
         clustered_results: List[Dict[str, Any]],
         photo_map: Dict[str, int],
     ) -> None:
+        """Persist distinct photo-to-cluster associations, excluding noise cluster ``-1``."""
 
         mapping_set = set()
 
@@ -269,9 +285,17 @@ class FaceProcessingPipeline:
         columns: int = 5,
     ) -> None:
         """
-        Creates a grid image of all cluster representative faces.
+        Crop representative faces into labeled tiles and save them in a grid image.
 
-        Each tile = one cluster representative face.
+        Missing, unreadable, or empty face crops are skipped. If no valid tiles
+        remain, no output image is written.
+
+        Args:
+            representative_faces: Representative face records keyed by cluster ID.
+            output_path: Destination image path.
+            face_size: Width and height in pixels for each face tile.
+            padding: Space in pixels between tiles and around the grid.
+            columns: Number of tile columns in the output.
         """
 
         if not representative_faces:
@@ -397,6 +421,7 @@ class FaceProcessingPipeline:
         self,
         representative_faces: Dict[int, Dict[str, Any]],
     ) -> None:
+        """Generate the dataset's cluster-grid image at the configured output location."""
 
         output_path = (
             self.output_dir

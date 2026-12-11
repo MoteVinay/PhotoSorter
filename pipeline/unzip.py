@@ -32,7 +32,7 @@ class DatasetExtractor:
         extract_dir: Union[str, Path] = "input",
         overwrite: bool = False,
     ) -> None:
-
+        """Set the extraction directory and whether its current contents are cleared first."""
         self.extract_dir = Path(extract_dir)
         self.overwrite = overwrite
 
@@ -42,10 +42,13 @@ class DatasetExtractor:
 
     def extract(self, zip_path: Union[str, Path]) -> Path:
         """
-        Extract ZIP file into input directory.
+        Extract a ZIP archive into the configured directory, optionally clearing it first.
 
         Returns:
-            Path to extracted dataset folder.
+            The configured extraction directory.
+
+        Raises:
+            FileNotFoundError: If the ZIP archive does not exist.
         """
 
         zip_path = Path(zip_path)
@@ -94,9 +97,7 @@ class DatasetExtractor:
     # -------------------------------------------------------------------------
 
     def _delete_dir(self, path: Path) -> None:
-        """
-        Recursively delete a directory.
-        """
+        """Recursively remove a directory and all of its contents."""
 
         for item in path.iterdir():
 

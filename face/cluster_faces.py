@@ -30,7 +30,7 @@ class FaceClusterer:
         min_samples: int = 1,
         metric: str = "xyz",
     ) -> None:
-
+        """Store clustering configuration for this face-clustering instance."""
         self.min_cluster_size = min_cluster_size
         self.min_samples = min_samples
         self.metric = metric
@@ -48,13 +48,14 @@ class FaceClusterer:
         Dict[int, Dict[str, Any]]
     ]:
         """
-        Performs clustering + representative selection + embeddings.
+        Cluster face embeddings and derive one representative and centroid per cluster.
+
+        Noise faces retain cluster ID ``-1`` and are excluded from the representative
+        and centroid mappings. An empty input returns three empty collections.
 
         Returns:
-        --------
-        clustered_results,
-        representative_faces,
-        cluster_embeddings
+            The input face records with cluster IDs, representative face records
+            keyed by cluster ID, and centroid/size records keyed by cluster ID.
         """
 
         if not face_results:
@@ -176,12 +177,14 @@ class FaceClusterer:
         Dict[int, Dict[str, Any]]
     ]:
         """
-        Convert high-confidence -1 noise faces into new clusters.
+        Promote qualifying noise faces into individual singleton clusters.
 
-        Now batch-based (like centroid computation):
-        - First collect all valid outliers
-        - Then assign cluster IDs
-        - Then build representative + embeddings
+        Each face whose cluster ID is ``-1`` and confidence meets the threshold
+        receives a new cluster ID, representative record, and normalized embedding.
+
+        Returns:
+            The updated face records, representative mapping, and cluster
+            embedding mapping.
         """
 
         # -------------------------------------------------------------------------
@@ -270,13 +273,12 @@ class FaceClusterer:
     # -------------------------------------------------------------------------
 
     def _l2_normalize(self, v: np.ndarray) -> np.ndarray:
+        """Return a unit-length copy of a vector, leaving a zero vector unchanged."""
         norm = np.linalg.norm(v)
         return v / norm if norm > 0 else v
 
     def _pack_face(self, r: Dict[str, Any]) -> Dict[str, Any]:
-        """
-        Standardized representative face format
-        """
+        """Select the image, face ID, confidence, and bounding box for a representative."""
 
         return {
             "image_path": r["image_path"],
