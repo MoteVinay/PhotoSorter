@@ -12,10 +12,16 @@ from fastapi import (
     HTTPException,
     UploadFile,
 )
+from fastapi.responses import FileResponse
 
 from database.face_db import FaceDB
-from handlers.main import handle_dataset_upload
-from utils.cv import get_images_base64
+from handlers.main import (
+    handle_dataset_upload,
+    handle_get_cluster_images,
+    handle_get_cluster_previews,
+    handle_get_image_path,
+    handle_get_images_path,
+)
 
 app = FastAPI()
 ROOT_DIR = Path(__file__).resolve().parents[1]
@@ -104,7 +110,7 @@ def upload_dataset(
         dataset_uid=uid,
         input_dir=input_dir,
         output_dir=output_dir,
-        zip_path=zip_path,
+        zip_path= zip_path,
     )
 
     return {
@@ -135,25 +141,27 @@ def get_dataset_processing_status(dataset_uid: str):
 
 
 @app.get("/{dataset_uid}/clusters")
-def get_cluster_images(dataset_uid: str):
-    """Return sorted image file paths inside /clusters for a validated customer dataset."""
+def get_dataset_details(dataset_uid: str) -> dict:
+    cluster_previews = handle_get_cluster_previews(dataset_uid)
+    images = handle_get_images_path(dataset_uid)
+    return {
+        "clusters": [preview for _, preview in cluster_previews],
+        "cluster_ids": [cluster_id for cluster_id, _ in cluster_previews],
+        "images": images,
+    }
 
-    dataset = db.get_entry(table = 'datasets', uid=dataset_uid)
-    base_path_str = dataset[0]['output_dir']
-    if not base_path_str:
-        raise HTTPException(status_code=404, detail="cluster_grid_path not found.")
 
-    base_path = Path(base_path_str)
-    clusters_dir = base_path / "clusters" 
-    if not clusters_dir.exists() or not clusters_dir.is_dir():
-        raise HTTPException(status_code=404, detail="clusters directory not found.")
+@app.get("/datasets/{dataset_uid}/image")
+def get_dataset_image(dataset_uid: str, path: str) -> FileResponse:
+    """Serve one dataset image after validating it belongs to that dataset."""
+    image_path = handle_get_image_path(dataset_uid, path)
+    return FileResponse(path=image_path)
 
-    image_paths = sorted(
-        (
-            str(path.resolve())
-            for path in clusters_dir.iterdir()
-            if path.is_file() and path.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}
-        ),
-        key=lambda p: Path(p).name,
-    )
-    return get_images_base64(paths = image_paths)
+
+@app.get("/{dataset_uid}/{cluster_id}")
+def get_cluster_images(dataset_uid: str, cluster_id: int) -> list[str]:
+    """Return original image paths associated with a dataset cluster."""
+    return handle_get_cluster_images(dataset_uid, cluster_id)
+
+
+

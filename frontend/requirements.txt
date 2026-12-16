@@ -1,0 +1,3 @@
+# This is a Node/Vite frontend; Python requirements do not apply here.
+# Frontend dependencies are managed by package.json and package-lock.json.
+# Install them with: npm ci

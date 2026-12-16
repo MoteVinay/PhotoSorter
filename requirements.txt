@@ -1,21 +1,12 @@
-# Web framework
+# API server
 fastapi>=0.110.0
 uvicorn[standard]>=0.27.0
 python-multipart>=0.0.9
 pydantic>=2.6.0
 
-# Computer vision & numerics
-opencv-python>=4.9.0
+# Image processing and face clustering
 numpy>=1.26.0
-
-# Face detection & embeddings (InsightFace buffalo_l)
+opencv-python>=4.9.0
 insightface>=0.7.3
 onnxruntime>=1.17.0
-
-# Clustering
 hdbscan>=0.8.33
-scikit-learn>=1.4.0
-
-# InsightFace runtime helpers
-Pillow>=10.0.0
-tqdm>=4.66.0

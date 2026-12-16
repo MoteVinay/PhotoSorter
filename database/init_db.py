@@ -119,6 +119,7 @@ CREATE TABLE IF NOT EXISTS datasets (
     customer_id INTEGER NOT NULL,
     output_dir TEXT NOT NULL,
     input_dir TEXT NOT NULL,
+    hero_image_path TEXT default '',
     faces INTEGER,
     images INTEGER,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,

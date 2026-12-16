@@ -2,11 +2,10 @@ import { useEffect, useState } from 'react'
 import { requestJson, isRecord } from './api'
 import { AddDatasetForm } from './components/AddDatasetForm'
 import { DatasetCard, type Dataset } from './components/DatasetCard'
+import { DatasetDetailView } from './components/DatasetDetailView'
 import { Header } from './components/Header'
+import placeholderCover from './assets/4e1a0bd5-b77c-453f-87f3-0a7d6f5cf246.jpg'
 import './App.css'
-
-const placeholderCover =
-  'https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?w=600&auto=format&fit=crop'
 
 const parseDatasets = (value: unknown): Dataset[] => {
   if (!Array.isArray(value)) {
@@ -42,11 +41,32 @@ const parseDatasets = (value: unknown): Dataset[] => {
 const fetchDatasets = async (signal?: AbortSignal) =>
   parseDatasets(await requestJson('/datasets', { signal }))
 
+const getDatasetIdFromPath = () => {
+  const match = window.location.pathname.match(/^\/datasets\/([^/]+)\/?$/)
+  if (!match) return null
+
+  try {
+    return decodeURIComponent(match[1])
+  } catch {
+    return null
+  }
+}
+
 function App() {
   const [datasets, setDatasets] = useState<Dataset[]>([])
   const [isLoadingDatasets, setIsLoadingDatasets] = useState(true)
   const [pageError, setPageError] = useState<string | null>(null)
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
+  const [selectedDatasetId, setSelectedDatasetId] = useState(getDatasetIdFromPath)
+  const selectedDataset =
+    datasets.find((dataset) => dataset.id === selectedDatasetId) ?? null
+
+  useEffect(() => {
+    const handlePopState = () => setSelectedDatasetId(getDatasetIdFromPath())
+
+    window.addEventListener('popstate', handlePopState)
+    return () => window.removeEventListener('popstate', handlePopState)
+  }, [])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -82,50 +102,81 @@ function App() {
     setPageError(null)
   }
 
+  const handleDatasetSelect = (dataset: Dataset) => {
+    window.history.pushState(
+      {},
+      '',
+      `/datasets/${encodeURIComponent(dataset.id)}`,
+    )
+    setSelectedDatasetId(dataset.id)
+  }
+
   return (
     <div className="app-shell">
       <Header />
 
-      <main className="page-content">
-        <div className="section-heading">
-          <div>
-            <span className="eyebrow">YOUR COLLECTIONS</span>
-            <h2>
-              Datasets <span className="dataset-total">{datasets.length}</span>
-            </h2>
+      {selectedDatasetId !== null ? (
+        isLoadingDatasets ? (
+          <main className="page-content">
+            <p className="page-feedback" role="status">
+              Loading dataset...
+            </p>
+          </main>
+        ) : selectedDataset ? (
+          <DatasetDetailView key={selectedDataset.id} dataset={selectedDataset} />
+        ) : (
+          <main className="page-content">
+            <p className="page-feedback page-feedback--error" role="alert">
+              {pageError ?? `Dataset "${selectedDatasetId}" was not found.`}
+            </p>
+          </main>
+        )
+      ) : (
+        <main className="page-content">
+          <div className="section-heading">
+            <div>
+              <span className="eyebrow">YOUR COLLECTIONS</span>
+              <h2>
+                Datasets <span className="dataset-total">{datasets.length}</span>
+              </h2>
+            </div>
+            <p>All your moments, together in one place.</p>
           </div>
-          <p>All your moments, together in one place.</p>
-        </div>
 
-        {isLoadingDatasets && (
-          <p className="page-feedback" role="status">
-            Loading datasets...
-          </p>
-        )}
-        {pageError && (
-          <p className="page-feedback page-feedback--error" role="alert">
-            {pageError}
-          </p>
-        )}
+          {isLoadingDatasets && (
+            <p className="page-feedback" role="status">
+              Loading datasets...
+            </p>
+          )}
+          {pageError && (
+            <p className="page-feedback page-feedback--error" role="alert">
+              {pageError}
+            </p>
+          )}
 
-        <div className={`workspace${isDrawerOpen ? ' workspace--drawer-open' : ''}`}>
-          <section className="dataset-grid" aria-label="Datasets">
-            {datasets.map((dataset) => (
-              <DatasetCard key={dataset.id} dataset={dataset} />
-            ))}
-            {!isLoadingDatasets && !pageError && datasets.length === 0 && (
-              <p className="page-feedback">
-                No datasets yet. Add one to get started.
-              </p>
-            )}
-          </section>
+          <div className={`workspace${isDrawerOpen ? ' workspace--drawer-open' : ''}`}>
+            <section className="dataset-grid" aria-label="Datasets">
+              {datasets.map((dataset) => (
+                <DatasetCard
+                  key={dataset.id}
+                  dataset={dataset}
+                  onSelect={() => handleDatasetSelect(dataset)}
+                />
+              ))}
+              {!isLoadingDatasets && !pageError && datasets.length === 0 && (
+                <p className="page-feedback">
+                  No datasets yet. Add one to get started.
+                </p>
+              )}
+            </section>
 
-          <AddDatasetForm
-            onDatasetProcessed={handleDatasetProcessed}
-            onDrawerOpenChange={setIsDrawerOpen}
-          />
-        </div>
-      </main>
+            <AddDatasetForm
+              onDatasetProcessed={handleDatasetProcessed}
+              onDrawerOpenChange={setIsDrawerOpen}
+            />
+          </div>
+        </main>
+      )}
     </div>
   )
 }

@@ -46,7 +46,7 @@ class FaceProcessingPipeline:
     ) -> None:
         """Configure paths for a ZIP archive or an existing image directory."""
         self.dataset_uid = dataset_uid
-        self.zip_path = Path(zip_path).resolve()
+        self.zip_path = None if zip_path == None else Path(zip_path).resolve()
         self.input_dir = Path(input_dir).resolve()
         self.output_dir = Path(output_dir).resolve()
 
@@ -319,6 +319,7 @@ class FaceProcessingPipeline:
         sorted_faces = sorted(representative_faces.items(), key=lambda x: x[0])
 
         faces: List[np.ndarray] = []
+        face_cluster_ids: List[int] = []
         faces_labled: List[np.ndarray] = []
 
         # -------------------------------------------------------------------------
@@ -372,6 +373,7 @@ class FaceProcessingPipeline:
             )
 
             faces.append(face_crop.copy())
+            face_cluster_ids.append(cluster_id)
             # ---------------------------------------------------------------------
             # LABEL
             # ---------------------------------------------------------------------
@@ -432,8 +434,7 @@ class FaceProcessingPipeline:
         cv2.imwrite(str(grid_image_path), grid_image)
         print(f"\nSaved cluster grid -> {grid_image_path}")
 
-        saved_paths = []
-        for idx, face in enumerate(faces):
+        for cluster_id, face in zip(face_cluster_ids, faces):
             if face is None or face.size == 0:
                 continue
 
@@ -443,9 +444,8 @@ class FaceProcessingPipeline:
             else:
                 face_to_save = face.astype(np.uint8, copy=False)
 
-            file_path = cluster_images_path / f"{idx:04d}.jpg"
-            if cv2.imwrite(str(file_path), face_to_save):
-                        saved_paths.append(file_path)
+            file_path = cluster_images_path / f"cluster_{cluster_id}.jpg"
+            cv2.imwrite(str(file_path), face_to_save)
 
     def _generate_grid(
         self,
