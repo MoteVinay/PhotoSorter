@@ -118,7 +118,9 @@ CREATE TABLE IF NOT EXISTS datasets (
     db_name TEXT default 'Default NAME',
     customer_id INTEGER NOT NULL,
     output_dir TEXT NOT NULL,
-    cluster_grid_path TEXT,
+    input_dir TEXT NOT NULL,
+    faces INTEGER,
+    images INTEGER,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY(uid),
     FOREIGN KEY (customer_id) REFERENCES users(user_id) ON DELETE CASCADE

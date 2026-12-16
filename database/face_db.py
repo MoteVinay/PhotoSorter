@@ -20,6 +20,28 @@ class FaceDB:
             root_dir = Path(__file__).resolve().parents[1]
             self.db_path = str(root_dir / "database" / "db" / "faces.db")
         # self._ensure_schema()
+        self._ensure_processing_status_table()
+
+    def _ensure_processing_status_table(self) -> None:
+        """Create the upload-status table without modifying existing tables."""
+        conn = self.connect()
+        try:
+            conn.execute("""
+            CREATE TABLE IF NOT EXISTS dataset_processing (
+                dataset_uid TEXT PRIMARY KEY,
+                status TEXT NOT NULL CHECK(
+                    status IN ('queued', 'running', 'completed', 'failed')
+                ),
+                error TEXT,
+                cluster_count INTEGER,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY(dataset_uid) REFERENCES datasets(uid)
+                    ON DELETE CASCADE
+            )
+            """)
+            conn.commit()
+        finally:
+            conn.close()
 
     # -------------------------------------------------------------------------
     # CONNECTION
@@ -92,7 +114,7 @@ class FaceDB:
             uid TEXT PRIMARY KEY,
             customer_id INTEGER NOT NULL,
             output_dir TEXT NOT NULL,
-            cluster_grid_path TEXT,
+            input_dir TEXT,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (customer_id) REFERENCES users(user_id) ON DELETE CASCADE
         )
@@ -499,12 +521,13 @@ class FaceDB:
         uid: str,
         customer_id: int,
         output_dir: str,
-        cluster_grid_path: str,
-        db_name: str 
+        input_dir: str,
+        db_name: str,
+        processing_status: Optional[str] = None,
     ):
-        """Insert dataset metadata; database errors are printed and suppressed."""
+        """Insert dataset metadata and optionally create its processing status."""
+        conn = self.connect()
         try:
-            conn = self.connect()
             cursor = conn.cursor()
 
             cursor.execute("""
@@ -513,7 +536,7 @@ class FaceDB:
                 db_name,
                 customer_id,
                 output_dir,
-                cluster_grid_path
+                input_dir
             )
             VALUES(
                 ?, ?, ?, ?, ?
@@ -523,38 +546,104 @@ class FaceDB:
                 db_name,
                 customer_id,
                 output_dir,
-                cluster_grid_path
+                input_dir
             ))
 
-            conn.commit()
-            conn.close()
-        except Exception as e:
-            print(f"Error inserting dataset: {e}")
-    # -------------------------------------------------------------------------
+            if processing_status is not None:
+                cursor.execute("""
+                INSERT INTO dataset_processing(dataset_uid, status)
+                VALUES(?, ?)
+                """, (uid, processing_status))
 
-    def update_dataset_grid_path(
-        self,   
-        uid: str,
-        cluster_grid_path: Optional[str] = None,
-    ):
-        """Update a dataset's grid-image path when a nonempty path is provided."""
+            conn.commit()
+        finally:
+            conn.close()
+
+    def update_dataset_counts(self, uid: str, images: int, faces: int):
+        """Update image and face counts for a dataset."""
+        conn = self.connect()
         try:
-            conn = self.connect()
             cursor = conn.cursor()
 
-            if cluster_grid_path:
-                cursor.execute("""
+            cursor.execute("""
                 UPDATE datasets
-                SET cluster_grid_path = ?
+                SET images = ?, faces = ?
                 WHERE uid = ?
-                """, (
-                    cluster_grid_path,
-                    uid
-                ))
+            """, (images, faces, uid))
+
             conn.commit()
-            conn.close()    
-        except Exception as e:
-            print(f"Error updating dataset grid path: {e}")
+
+            return cursor.rowcount > 0
+
+        finally:
+            conn.close()
+            
+    # -------------------------------------------------------------------------
+
+    # def update_dataset_grid_path(
+    #     self,
+    #     uid: str,
+    #     cluster_grid_path: Optional[str] = None,
+    # ):
+    #     """Update a dataset's grid-image path when one is provided."""
+    #     conn = self.connect()
+    #     try:
+    #         cursor = conn.cursor()
+
+    #         if cluster_grid_path:
+    #             cursor.execute("""
+    #             UPDATE datasets
+    #             SET cluster_grid_path = ?
+    #             WHERE uid = ?
+    #             """, (
+    #                 cluster_grid_path,
+    #                 uid
+    #             ))
+    #             if cursor.rowcount != 1:
+    #                 raise ValueError(f"Dataset not found: {uid}")
+    #         conn.commit()
+    #     finally:
+    #         conn.close()
+
+    def update_dataset_processing_status(
+        self,
+        uid: str,
+        status: str,
+        error: Optional[str] = None,
+        cluster_count: Optional[int] = None,
+    ) -> None:
+        """Persist the state and optional result of a dataset-processing job."""
+        conn = self.connect()
+        try:
+            cursor = conn.execute("""
+            UPDATE dataset_processing
+            SET status = ?,
+                error = ?,
+                cluster_count = ?,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE dataset_uid = ?
+            """, (status, error, cluster_count, uid))
+            if cursor.rowcount != 1:
+                raise ValueError(
+                    f"Processing status not found for dataset: {uid}"
+                )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def get_dataset_processing_status(self, uid: str):
+        """Return persisted processing details, or None for an unknown job."""
+        conn = self.connect()
+        try:
+            row = conn.execute("""
+            SELECT dataset_uid AS uid, status, error, cluster_count,
+                   updated_at
+            FROM dataset_processing
+            WHERE dataset_uid = ?
+            """, (uid,)).fetchone()
+            return dict(row) if row else None
+        finally:
+            conn.close()
 
     def get_dataset(self, uid: str):
         """Return a dataset row as a dictionary, or None when its UID is unknown."""
@@ -593,6 +682,24 @@ class FaceDB:
 
     # -------------------------------------------------------------------------
 
+    def get_customer_datasets_2(self):
+        """Return all dataset records ordered from newest to oldest."""
+        conn = self.connect()
+        cursor = conn.cursor()
+
+        cursor.execute("""
+        SELECT *
+        FROM datasets
+        ORDER BY created_at DESC
+        """)
+
+        rows = cursor.fetchall()
+        conn.close()
+
+        return [dict(row) for row in rows]
+
+    # -------------------------------------------------------------------------
+
     def get_customers(self):
         """Return customer IDs, usernames, and creation times ordered by username."""
         conn = self.connect()
@@ -609,6 +716,23 @@ class FaceDB:
         conn.close()
 
         return [dict(row) for row in rows]
+
+    def get_entry(self, table:str, uid:str):
+        with self.connect() as conn:
+            conn.row_factory = sqlite3.Row
+            cursor = conn.cursor()
+            cursor.execute(
+                f"""
+                SELECT *
+                FROM {table}
+                WHERE uid = ?
+                """,
+                (uid,),
+            )
+            rows = cursor.fetchall()
+
+        return [dict(row) for row in rows]
+        
 
     # # -------------------------------------------------------------------------
 

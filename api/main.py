@@ -123,7 +123,7 @@ async def admin_process_dataset(
     )
     results = pipeline.run()
 
-    cluster_grid_path = (output_dir / "cluster_grid.jpg").resolve()
+    cluster_grid_path = (output_dir).resolve()
     # update dataset with cluster_grid path
     db.update_dataset_grid_path(
         uid=uid,
@@ -174,7 +174,7 @@ def get_customer_dataset(customer_id: int, dataset_uid: str):
 def download_cluster_grid(customer_id: int, dataset_uid: str):
     """Serve the cluster-grid JPEG for a dataset owned by the requesting customer."""
     dataset = _validate_customer_access(dataset_uid, customer_id)
-    cluster_grid_path = dataset.get("cluster_grid_path")
+    cluster_grid_path = dataset.get("cluster_grid_path") + "/cluster_grid.jpg"
     if not cluster_grid_path or not Path(cluster_grid_path).exists():
         raise HTTPException(status_code=404, detail="cluster_grid.jpg not found.")
 

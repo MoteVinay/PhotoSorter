@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Dict, Any, List
+from typing import Any, Dict, List, Optional
 
 import cv2
 import numpy as np
@@ -31,7 +31,7 @@ logger = logging.getLogger(__name__)
 
 class FaceProcessingPipeline:
     """
-    End-to-end pipeline:
+    End-to-end pipeline for a ZIP archive or an existing image directory:
 
     ZIP → Extract → Photos DB → Face Detection →
     Clustering → Cluster DB → Mapping → Visualization
@@ -40,11 +40,11 @@ class FaceProcessingPipeline:
     def __init__(
         self,
         dataset_uid: str,
-        zip_path: str,
+        zip_path: Optional[str | Path] = None,
         input_dir: str | Path = "input",
         output_dir: str | Path = "output",
     ) -> None:
-        """Configure the dataset paths and initialize extraction, detection, clustering, and database services."""
+        """Configure paths for a ZIP archive or an existing image directory."""
         self.dataset_uid = dataset_uid
         self.zip_path = Path(zip_path).resolve()
         self.input_dir = Path(input_dir).resolve()
@@ -53,19 +53,19 @@ class FaceProcessingPipeline:
         self.db = FaceDB()
 
         self.extractor = DatasetExtractor(
-            extract_dir=input_dir
+            extract_dir=self.input_dir
         )
 
         self.detector = InsightFaceDetector()
 
         self.clusterer = FaceClusterer()
-        print("Pipeline initialized with ZIP:", zip_path)
+        print("Pipeline initialized with source:", zip_path or input_dir)
     # -------------------------------------------------------------------------
     # RUN PIPELINE
     # -------------------------------------------------------------------------
 
     def run(self) -> List[Dict[str, Any]]:
-        """Extract and analyze the dataset, persist clusters and mappings, and generate its representative grid.
+        """Analyze the dataset, persist clusters and mappings, and create its grid.
 
         Returns:
             Face records with their assigned cluster IDs.
@@ -75,10 +75,17 @@ class FaceProcessingPipeline:
         # 1. EXTRACT ZIP
         # ---------------------------------------------------------------------
 
-        logger.info("Step 1: Extracting dataset...")
-
-        dataset_path = self.extractor.extract(self.zip_path)
-        print(f"Extracted dataset to: {dataset_path}")
+        if self.zip_path is not None:
+            logger.info("Step 1: Extracting dataset...")
+            dataset_path = self.extractor.extract(self.zip_path)
+            print(f"Extracted dataset to: {dataset_path}")
+        else:
+            logger.info("Step 1: Using the provided dataset directory...")
+            if not self.input_dir.is_dir():
+                raise FileNotFoundError(
+                    f"Dataset directory not found: {self.input_dir}"
+                )
+            dataset_path = self.input_dir
         # ---------------------------------------------------------------------
         # 2. INGEST PHOTOS INTO DB
         # ---------------------------------------------------------------------
@@ -95,7 +102,9 @@ class FaceProcessingPipeline:
 
         all_faces = self._detect_faces(dataset_path)
 
-        logger.info("Total faces detected: %d", len(all_faces))
+       
+        logger.info("Total faces detected: %d in %d images", len(all_faces), len(photo_map))
+
 
         # ---------------------------------------------------------------------
         # 4. CLUSTERING
@@ -116,7 +125,8 @@ class FaceProcessingPipeline:
         # ---------------------------------------------------------------------
         # 5. PERSIST CLUSTERS
         # ---------------------------------------------------------------------
-
+        self.db.update_dataset_counts(uid = self.dataset_uid, images = len(photo_map), faces = len(reps))
+        
         logger.info("Step 5: Saving clusters to DB...")
         self._save_clusters(
             reps,
@@ -276,11 +286,11 @@ class FaceProcessingPipeline:
     # -------------------------------------------------------------------------
 
 
-    def save_representative_faces_grid(
+    def save_representative_faces(
         self,
         representative_faces: Dict[int, Dict[str, Any]],
-        output_path: str = "output/cluster_grid.jpg",
-        face_size: int = 180,
+        output_path: str,
+        face_size: int = 220,
         padding: int = 20,
         columns: int = 5,
     ) -> None:
@@ -308,11 +318,19 @@ class FaceProcessingPipeline:
 
         sorted_faces = sorted(representative_faces.items(), key=lambda x: x[0])
 
-        face_tiles: List[np.ndarray] = []
+        faces: List[np.ndarray] = []
+        faces_labled: List[np.ndarray] = []
 
         # -------------------------------------------------------------------------
         # BUILD FACE TILES
         # -------------------------------------------------------------------------
+        output_path = Path(output_path)
+        # output_path.parents.mkdir(parents=True, exist_ok=True)
+
+        cluster_images_path = output_path / "clusters"
+        cluster_images_path.mkdir(parents=True, exist_ok=True)
+
+        grid_image_path = (output_path/ "cluster_grid.jpg")
 
         for cluster_id, data in sorted_faces:
 
@@ -353,6 +371,7 @@ class FaceProcessingPipeline:
                 (face_size, face_size)
             )
 
+            faces.append(face_crop.copy())
             # ---------------------------------------------------------------------
             # LABEL
             # ---------------------------------------------------------------------
@@ -367,9 +386,10 @@ class FaceProcessingPipeline:
                 2
             )
 
-            face_tiles.append(face_crop)
+            faces_labled.append(face_crop)
+            
 
-        if not face_tiles:
+        if not faces_labled:
             print("No valid face crops found.")
             return
 
@@ -377,7 +397,7 @@ class FaceProcessingPipeline:
         # GRID SIZE CALCULATION
         # -------------------------------------------------------------------------
 
-        num_faces = len(face_tiles)
+        num_faces = len(faces_labled)
         rows = int(np.ceil(num_faces / columns))
 
         grid_width = columns * face_size + (columns + 1) * padding
@@ -393,7 +413,7 @@ class FaceProcessingPipeline:
         # PLACE TILES
         # -------------------------------------------------------------------------
 
-        for idx, tile in enumerate(face_tiles):
+        for idx, tile in enumerate(faces_labled):
 
             row = idx // columns
             col = idx % columns
@@ -409,13 +429,23 @@ class FaceProcessingPipeline:
         # -------------------------------------------------------------------------
         # SAVE OUTPUT
         # -------------------------------------------------------------------------
+        cv2.imwrite(str(grid_image_path), grid_image)
+        print(f"\nSaved cluster grid -> {grid_image_path}")
 
-        output_path = Path(output_path)
-        output_path.parent.mkdir(parents=True, exist_ok=True)
+        saved_paths = []
+        for idx, face in enumerate(faces):
+            if face is None or face.size == 0:
+                continue
 
-        cv2.imwrite(str(output_path), grid_image)
+            if np.issubdtype(face.dtype, np.floating):
+                scale = 255.0 if face.max() <= 1.0 else 1.0
+                face_to_save = np.clip(face * scale, 0, 255).astype(np.uint8)
+            else:
+                face_to_save = face.astype(np.uint8, copy=False)
 
-        print(f"\nSaved cluster grid -> {output_path}")
+            file_path = cluster_images_path / f"{idx:04d}.jpg"
+            if cv2.imwrite(str(file_path), face_to_save):
+                        saved_paths.append(file_path)
 
     def _generate_grid(
         self,
@@ -423,28 +453,9 @@ class FaceProcessingPipeline:
     ) -> None:
         """Generate the dataset's cluster-grid image at the configured output location."""
 
-        output_path = (
-            self.output_dir
-            / "cluster_grid.jpg"
-        )
+        
 
-        self.save_representative_faces_grid(
+        self.save_representative_faces(
             representative_faces,
-            output_path=str(output_path)
+            output_path=str(self.output_dir)
         )
-
-
-# -----------------------------------------------------------------------------
-# ENTRYPOINT
-# -----------------------------------------------------------------------------
-
-if __name__ == "__main__":
-
-    pipeline = FaceProcessingPipeline(
-        dataset_uid="local",
-        zip_path="dataset.zip"
-    )
-
-    results = pipeline.run()
-
-    print("\nDone. Total clustered faces:", len(results))
