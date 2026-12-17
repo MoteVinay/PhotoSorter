@@ -10,8 +10,8 @@ Photo Sorter is a local web application for uploading photo datasets, processing
 ## clone the reposiory
 
 ```powershell
-git clone 
-cd 
+git clone https://github.com/MoteVinay/PhotoSorter.git
+cd PhotoSorter
 ```
 
 ## Setup
