@@ -1,10 +1,13 @@
 output/
 input/
+./input
+input/*
 frontend/node_modules/
 frontend/dist/
 .venv/
 .github/
 .vscode/
+docs/
 *.db
 *.mp4
 
