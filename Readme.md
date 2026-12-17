@@ -7,6 +7,13 @@ Photo Sorter is a local web application for uploading photo datasets, processing
 - Python and pip
 - Node.js and npm
 
+## clone the reposiory
+
+```powershell
+git clone 
+cd 
+```
+
 ## Setup
 
 Run the following PowerShell commands from the repository root to create a Python environment and install the backend dependencies:

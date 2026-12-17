@@ -3,7 +3,7 @@ export const Header = () => (
     <div className="hero-copy">
       <span className="eyebrow">YOUR PHOTO WORKSPACE</span>
       <h1>Photo Sorter</h1>
-      <p>Developed by MVK with <span aria-label="love" role="img">❤️</span></p>
+      <p>Developed by MVK</p>
     </div>
     <div className="hero-mark" aria-hidden="true">
       <svg viewBox="0 0 48 48" fill="none">

@@ -5,6 +5,6 @@ frontend/dist/
 .venv/
 .github/
 .vscode/
-
+*.db
 *.mp4
 
